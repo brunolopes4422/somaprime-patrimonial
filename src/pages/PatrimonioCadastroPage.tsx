@@ -1,0 +1,201 @@
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { toast } from "sonner";
+import { ArrowLeft, Save } from "lucide-react";
+
+const tipoOptions = [
+  { value: "pc", label: "PC" },
+  { value: "notebook", label: "Notebook" },
+  { value: "monitor", label: "Monitor" },
+  { value: "impressora", label: "Impressora" },
+  { value: "periferico", label: "Periférico" },
+  { value: "servidor", label: "Servidor" },
+  { value: "rede", label: "Rede" },
+  { value: "outro", label: "Outro" },
+];
+
+export default function PatrimonioCadastroPage() {
+  const navigate = useNavigate();
+  const { user, canWrite } = useAuth();
+  const [funcionarios, setFuncionarios] = useState<any[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    codigo_patrimonial: "",
+    tipo: "pc" as string,
+    descricao: "",
+    marca: "",
+    modelo: "",
+    numero_serie: "",
+    cpu: "",
+    ram: "",
+    armazenamento: "",
+    sistema_operacional: "",
+    data_compra: "",
+    valor_compra: "",
+    fornecedor: "",
+    status: "estoque" as string,
+    local_atual: "",
+    usuario_atual_id: "",
+    observacoes: "",
+  });
+
+  useEffect(() => {
+    supabase.from("funcionarios").select("id, nome").eq("ativo", true)
+      .then(({ data }) => setFuncionarios(data || []));
+  }, []);
+
+  const handleChange = (field: string, value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canWrite) { toast.error("Sem permissão"); return; }
+    if (!form.codigo_patrimonial.trim()) { toast.error("Código patrimonial obrigatório"); return; }
+
+    setSaving(true);
+    const payload: any = {
+      ...form,
+      valor_compra: form.valor_compra ? parseFloat(form.valor_compra) : null,
+      data_compra: form.data_compra || null,
+      usuario_atual_id: form.usuario_atual_id || null,
+      qr_code_valor: form.codigo_patrimonial,
+    };
+
+    const { data, error } = await supabase.from("patrimonios").insert(payload).select().single();
+    if (error) {
+      toast.error(error.message.includes("duplicate") ? "Código patrimonial já existe" : error.message);
+      setSaving(false);
+      return;
+    }
+
+    // Register initial movement
+    await supabase.from("movimentacoes_patrimonio").insert({
+      patrimonio_id: data.id,
+      tipo_movimentacao: "cadastro",
+      descricao_evento: "Cadastro inicial do patrimônio",
+      config_depois: {
+        tipo: form.tipo, marca: form.marca, modelo: form.modelo,
+        cpu: form.cpu, ram: form.ram, armazenamento: form.armazenamento,
+        sistema_operacional: form.sistema_operacional,
+      },
+      criado_por_auth_id: user?.id,
+    });
+
+    toast.success("Patrimônio cadastrado com sucesso!");
+    navigate(`/patrimonios/${data.id}`);
+  };
+
+  return (
+    <div className="animate-fade-in max-w-4xl">
+      <div className="flex items-center gap-3 mb-6">
+        <Button variant="ghost" size="icon" onClick={() => navigate("/patrimonios")}>
+          <ArrowLeft className="w-4 h-4" />
+        </Button>
+        <div>
+          <h1 className="page-title">Cadastrar Patrimônio</h1>
+          <p className="page-subtitle">Preencha os dados do equipamento</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <Card>
+          <CardHeader><CardTitle className="text-base">Identificação</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label>Código Patrimonial *</Label>
+              <Input value={form.codigo_patrimonial} onChange={(e) => handleChange("codigo_patrimonial", e.target.value)} required placeholder="PAT-001" />
+            </div>
+            <div className="space-y-2">
+              <Label>Tipo *</Label>
+              <Select value={form.tipo} onValueChange={(v) => handleChange("tipo", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {tipoOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Nº Série</Label>
+              <Input value={form.numero_serie} onChange={(e) => handleChange("numero_serie", e.target.value)} />
+            </div>
+            <div className="md:col-span-3 space-y-2">
+              <Label>Descrição</Label>
+              <Input value={form.descricao} onChange={(e) => handleChange("descricao", e.target.value)} placeholder="Descrição do equipamento" />
+            </div>
+            <div className="space-y-2">
+              <Label>Marca</Label>
+              <Input value={form.marca} onChange={(e) => handleChange("marca", e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Modelo</Label>
+              <Input value={form.modelo} onChange={(e) => handleChange("modelo", e.target.value)} />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Configuração Técnica</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2"><Label>CPU</Label><Input value={form.cpu} onChange={(e) => handleChange("cpu", e.target.value)} /></div>
+            <div className="space-y-2"><Label>RAM</Label><Input value={form.ram} onChange={(e) => handleChange("ram", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Armazenamento</Label><Input value={form.armazenamento} onChange={(e) => handleChange("armazenamento", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Sistema Operacional</Label><Input value={form.sistema_operacional} onChange={(e) => handleChange("sistema_operacional", e.target.value)} /></div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Aquisição e Local</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2"><Label>Data Compra</Label><Input type="date" value={form.data_compra} onChange={(e) => handleChange("data_compra", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Valor (R$)</Label><Input type="number" step="0.01" value={form.valor_compra} onChange={(e) => handleChange("valor_compra", e.target.value)} /></div>
+            <div className="space-y-2"><Label>Fornecedor</Label><Input value={form.fornecedor} onChange={(e) => handleChange("fornecedor", e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <Select value={form.status} onValueChange={(v) => handleChange("status", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="estoque">Estoque</SelectItem>
+                  <SelectItem value="em_uso">Em Uso</SelectItem>
+                  <SelectItem value="manutencao">Manutenção</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2"><Label>Local Atual</Label><Input value={form.local_atual} onChange={(e) => handleChange("local_atual", e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Responsável</Label>
+              <Select value={form.usuario_atual_id} onValueChange={(v) => handleChange("usuario_atual_id", v)}>
+                <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+                <SelectContent>
+                  {funcionarios.map((f) => <SelectItem key={f.id} value={f.id}>{f.nome}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Observações</CardTitle></CardHeader>
+          <CardContent>
+            <Textarea value={form.observacoes} onChange={(e) => handleChange("observacoes", e.target.value)} rows={3} />
+          </CardContent>
+        </Card>
+
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="outline" onClick={() => navigate("/patrimonios")}>Cancelar</Button>
+          <Button type="submit" disabled={saving}>
+            <Save className="w-4 h-4 mr-1" /> {saving ? "Salvando..." : "Salvar Patrimônio"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
